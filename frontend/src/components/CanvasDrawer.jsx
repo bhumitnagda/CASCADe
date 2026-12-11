@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CircleHelp,
   FileStack,
@@ -100,6 +100,11 @@ export default function CanvasDrawer({
   const [notationError, setNotationError] = useState("");
   const [taste, setTaste] = useState(null);
   const previewRef = useRef(null);
+  // Must keep a stable identity: AudioTransport resets playback when it changes.
+  const handlePlaybackState = useCallback((active) => {
+    setPlayheadPlaying(active);
+    setNotePlaybackActive(active);
+  }, []);
   const transportRef = useRef(null);
   const uploadRef = useRef(null);
   const mutedVoicesRef = useRef(mutedVoices);
@@ -212,6 +217,25 @@ export default function CanvasDrawer({
   };
   useEffect(() => () => previewRef.current?.stop?.(), []);
 
+  // Map a playback time to its beat step. Only flagged notes carry a step, so
+  // unflagged notes are resolved through the beat grid (never "step 0").
+  const stepAtSeconds = (seconds) => {
+    const event = noteEvents.find((item) => (
+      Number(item.start_sec) <= seconds
+      && Number(item.start_sec) + Number(item.duration_sec) > seconds
+    ));
+    if (!event) return null;
+    if (Number.isInteger(event.step)) return event.step;
+    const offsets = uploadedScore?.beat_offsets_ql || [];
+    const ql = Number(event.offset_ql);
+    if (!offsets.length || !Number.isFinite(ql)) return null;
+    let step = null;
+    for (let index = 0; index < offsets.length; index += 1) {
+      if (offsets[index] <= ql + 1e-6) step = index;
+      else break;
+    }
+    return step;
+  };
   const selectAndSeek = (step) => {
     const targetStep = Number(step);
     onSelectStep?.(targetStep);
@@ -243,8 +267,13 @@ export default function CanvasDrawer({
           ?? flaggedSteps[flaggedSteps.length - 1];
       selectAndSeek(target);
     };
+    const onToggle = () => transportRef.current?.toggle();
     window.addEventListener("cascade:jump-flagged", onJump);
-    return () => window.removeEventListener("cascade:jump-flagged", onJump);
+    window.addEventListener("cascade:toggle-transport", onToggle);
+    return () => {
+      window.removeEventListener("cascade:jump-flagged", onJump);
+      window.removeEventListener("cascade:toggle-transport", onToggle);
+    };
   });
   const toggleMute = (voice) => {
     if (soloVoicesRef.current.has(voice)) return;
@@ -383,7 +412,11 @@ export default function CanvasDrawer({
                             <span className={card.accepted ? "fixed" : "original"}>{card.accepted ? "Fix Applied" : "Original Active"}</span>
                           </div>
                           <span>Beat {Number(card.step) + 1} · Measure {card.measure ?? "—"}, Beat {card.beat ?? Number(card.step) + 1}</span>
-                          <p>{card.explanation}</p>
+                          <p>
+                            {card.musical_explanation?.musician_summary
+                              ? <MusicalText text={card.musical_explanation.musician_summary} />
+                              : card.explanation}
+                          </p>
                           {changes.map((change, index) => {
                             const voice = typeof change === "string" ? change : change.voice;
                             return <span className="studio-diff-pill" key={voice || index}>{voice}: {card.original_notes?.[voice] || "—"} → {card.repaired_notes?.[voice] || "—"}</span>;
@@ -665,18 +698,12 @@ export default function CanvasDrawer({
                 onMagnifyRequestHandled={onMagnifyRequestHandled}
                 onMagnifyPhaseChange={onMagnifyPhaseChange}
                 onMagnifyStart={onMagnifyStart}
-                onPlaybackStateChange={(active) => {
-                  setPlayheadPlaying(active);
-                  setNotePlaybackActive(active);
-                }}
+                onPlaybackStateChange={handlePlaybackState}
                 onPlaybackTime={(seconds) => {
                   setPlayhead(seconds, true);
                   setPlaybackSec(seconds);
-                  const event = noteEvents.find((item) => (
-                    Number(item.start_sec) <= seconds
-                    && Number(item.start_sec) + Number(item.duration_sec) > seconds
-                  ));
-                  if (event) onSelectStep?.(Number(event.step));
+                  const step = stepAtSeconds(seconds);
+                  if (step !== null) onSelectStep?.(step);
                 }}
                 resetKey={uploadedScore?.score_id || activeRun?.preset?.id || "preset-run"}
                 soloVoices={soloVoices}

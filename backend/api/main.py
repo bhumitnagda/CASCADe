@@ -898,6 +898,7 @@ def _build_score_payload(record: dict) -> dict:
         "total_duration_sec": total_duration_sec,
         "sheet_musicxml": sheet_musicxml,
         "run_narrative": run_narrative,
+        "beat_offsets_ql": [float(beat["offset_ql"]) for beat in adapted.beats],
         "layout": record.get("layout"),
         "ensemble_profile": ensemble_profile,
         "notation": notation_report,

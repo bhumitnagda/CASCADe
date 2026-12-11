@@ -474,7 +474,10 @@ const AudioTransport = forwardRef(function AudioTransport({
         Number(event.start_sec) <= target
         && Number(event.start_sec) + Number(event.duration_sec) > target
       ));
-      if (activeEvent) onBeatChangeRef.current?.(Number(activeEvent.step));
+      // Unflagged notes carry no step (null); Number(null) would select beat 0.
+      if (activeEvent && Number.isInteger(activeEvent.step)) {
+        onBeatChangeRef.current?.(activeEvent.step);
+      }
       return;
     }
     moveTo(Math.floor(target / Math.max(beatDurationMs / 1000, 0.001)));

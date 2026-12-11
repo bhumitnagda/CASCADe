@@ -64,7 +64,7 @@ _FUNCTION_BY_DEGREE = {
 _RULE_PHRASES = {
     "parallel_fifths": "parallel fifths",
     "parallel_octaves": "parallel octaves",
-    "exposed_fifths_octaves": "exposed fifths or octaves between the outer voices",
+    "exposed_fifths_octaves": "exposed fifths or octaves",
     "melodic_leap_limit": "an awkward melodic leap",
     "dissonance_resolution": "an unresolved dissonance",
     "upper_spacing": "a wide gap between the upper voices",
@@ -165,7 +165,12 @@ def interval_name(
 def _roman_for(midis: tuple[int, ...], key_signature: str | None) -> dict[str, object]:
     key_obj = _parse_key(key_signature)
     try:
-        ordered = sorted(set(midis))
+        ordered = []
+        seen_pitch_classes: set[int] = set()
+        for value in sorted(set(midis)):  # keep the bass, drop octave doublings
+            if value % 12 not in seen_pitch_classes:
+                seen_pitch_classes.add(value % 12)
+                ordered.append(value)
         chord_obj = m21chord.Chord([m21pitch.Pitch(midi=value) for value in ordered])
         numeral = roman.romanNumeralFromChord(chord_obj, key_obj)
         figure = str(numeral.figure)
@@ -174,6 +179,8 @@ def _roman_for(midis: tuple[int, ...], key_signature: str | None) -> dict[str, o
         inversion = int(chord_obj.inversion() or 0)
         root = chord_obj.root()
         root_name = str(root.name).replace("-", "b") if root is not None else "?"
+        if not (chord_obj.isTriad() or chord_obj.isSeventh()) or len(figure) > 7:
+            figure = "?"  # not a plain triad/seventh: no honest Roman numeral
     except Exception:  # noqa: BLE001
         figure, degree, quality, inversion, root_name = "?", 1, "other", 0, "?"
     return {
@@ -314,6 +321,10 @@ def _join(items: list[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
+def _article(word: str) -> str:
+    return "an" if word[:1].lower() in "aeiou" else "a"
+
+
 def _pick(options: list[str], seed: int) -> str:
     return options[seed % len(options)]
 
@@ -345,12 +356,15 @@ def _lookahead(
             if after_leap == 0:
                 texts.append(
                     f"the {label(voice)} can simply hold {pitch_name(next_chord[voice])} "
-                    f"into {target} instead of moving by a {interval_name(before_leap)['name']}"
+                    f"into {target} instead of moving by "
+                    f"{_article(interval_name(before_leap)['name'])} {interval_name(before_leap)['name']}"
                 )
             else:
                 texts.append(
                     f"it lets the {label(voice)} reach {pitch_name(next_chord[voice])} "
-                    f"by a {interval_name(after_leap)['name']} instead of a "
+                    f"by {_article(interval_name(after_leap)['name'])} "
+                    f"{interval_name(after_leap)['name']} instead of "
+                    f"{_article(interval_name(before_leap)['name'])} "
                     f"{interval_name(before_leap)['name']}"
                 )
     before_outer = _outer_motion(original, next_chord)
@@ -407,7 +421,7 @@ def _change_sentence(
     )
     if interval["kind"] == "step":
         return f"{base} (a gentle {interval['name']})"
-    return f"{base} (a {interval['name']})"
+    return f"{base} ({_article(interval['name'])} {interval['name']})"
 
 
 def explain_beat(
@@ -507,11 +521,15 @@ def explain_beat(
             if pairs:
                 names = _join([f"{label(a)} and {label(b)}" for a, b in pairs[:1]])
                 phrase = f"{phrase} between the {names}"
+            elif rule == "exposed_fifths_octaves":
+                phrase = f"{phrase} between the outer voices"
         rule_text.append(phrase)
     rule_text = list(dict.fromkeys(rule_text))
 
     chord_move = ""
-    if roman_original["figure"] != roman_repaired["figure"]:
+    if "?" in (roman_original["figure"], roman_repaired["figure"]):
+        chord_move = ""
+    elif roman_original["figure"] != roman_repaired["figure"]:
         chord_move = (
             f" The harmony reads as {roman_repaired['figure']} rather than "
             f"{roman_original['figure']}."
@@ -612,9 +630,13 @@ def explain_beat(
         "harmony": {
             "original": roman_original,
             "repaired": roman_repaired,
-            "progression": f"{roman_original['figure']} → {roman_repaired['figure']}"
-            if roman_original["figure"] != roman_repaired["figure"]
-            else str(roman_repaired["figure"]),
+            "progression": (
+                ""
+                if "?" in (roman_original["figure"], roman_repaired["figure"])
+                else f"{roman_original['figure']} → {roman_repaired['figure']}"
+                if roman_original["figure"] != roman_repaired["figure"]
+                else str(roman_repaired["figure"])
+            ),
             "doubling_notes_original": doubling_original,
             "doubling_notes_repaired": doubling_repaired,
         },

@@ -1191,7 +1191,11 @@ export default function App() {
       const isButton = isElement && Boolean(target.closest("button, a, [role=button]"));
       if (event.code === "Space" && !isButton) {
         event.preventDefault();
-        togglePlayback();
+        if (canvasOpen && sourceMode === "uploaded") {
+          window.dispatchEvent(new CustomEvent("cascade:toggle-transport"));
+        } else {
+          togglePlayback();
+        }
       } else if (canvasOpen && (event.key === "[" || event.key === "]")) {
         event.preventDefault();
         window.dispatchEvent(new CustomEvent("cascade:jump-flagged", {
@@ -1204,7 +1208,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canvasOpen, selectBeat, selectedStep, togglePlayback]);
+  }, [canvasOpen, selectBeat, selectedStep, sourceMode, togglePlayback]);
 
   const promptComposer = (
     <PromptComposer

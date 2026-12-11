@@ -20,6 +20,7 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from ..analysis.musicology_explainer import (
+    _article as article,
     classify_motion,
     interval_name,
     location_label,
@@ -245,7 +246,7 @@ def answer_question(intent: Intent, context: CoachContext) -> dict:
                 f"The widest leap is in the {context.voice_name(voice)}: "
                 f"{pitch_name(chords[index - 1][voice])} down to {pitch_name(chords[index][voice])}"
             )
-            text += f", a {name['name']} arriving at {context.label(index)}."
+            text += f", {article(name['name'])} {name['name']} arriving at {context.label(index)}."
             facts["step"] = index
     elif topic == "contrary_motion":
         if step == 0 or not chords:
@@ -276,6 +277,12 @@ def answer_question(intent: Intent, context: CoachContext) -> dict:
     elif topic == "chord":
         figure = roman_numeral(chords[step], context.key_signature)
         facts.update(step=step, location=context.label(step), roman=figure)
+        if figure["figure"] == "?":
+            text = (
+                f"At {context.label(step)} the notes don't stack into a plain triad or seventh "
+                f"chord in {context.key_signature}, so I'd hear it as a passing sonority."
+            )
+            return {"text": text, "facts": facts}
         text = (
             f"At {context.label(step)} the harmony is {figure['figure']} in "
             f"{context.key_signature}, a {figure['function']} chord built on {figure['root']}."

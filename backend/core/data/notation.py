@@ -29,9 +29,10 @@ LAYOUTS = ("grand_staff", "open_score")
 GRAND_STAFF = "grand_staff"
 OPEN_SCORE = "open_score"
 
-FIX_COLOR = "#81C995"
-ORIGINAL_COLOR = "#8AB4F8"
-RANGE_COLOR = "#FDD663"
+# Darker tones than the UI accents so they stay legible on the light notation paper.
+FIX_COLOR = "#188038"
+ORIGINAL_COLOR = "#1A73E8"
+RANGE_COLOR = "#B06000"
 
 # voice -> (display name, abbreviation, open-score clef factory, range (lo, hi))
 ENSEMBLE_PROFILES: dict[str, dict] = {
