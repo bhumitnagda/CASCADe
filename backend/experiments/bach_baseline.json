@@ -1,0 +1,52 @@
+{
+  "limit": 100,
+  "skip_phrase_boundaries": true,
+  "total_chorales_evaluated": 100,
+  "total_connected_transitions": 3987,
+  "hard_violation_count": 109,
+  "hard_violation_rate": 0.027338851266616504,
+  "hard_per_rule": {
+    "voice_range": {
+      "count": 29,
+      "rate": 0.0072736393278154
+    },
+    "voice_crossing": {
+      "count": 80,
+      "rate": 0.020065211938801102
+    },
+    "chord_membership": {
+      "count": 0,
+      "rate": 0.0
+    }
+  },
+  "soft_violation_count": 264,
+  "soft_violation_rate": 0.06621519939804364,
+  "soft_per_rule": {
+    "upper_spacing": {
+      "count": 61,
+      "rate": 0.015299724103335842
+    },
+    "parallel_fifths": {
+      "count": 48,
+      "rate": 0.012039127163280662
+    },
+    "parallel_octaves": {
+      "count": 22,
+      "rate": 0.005517933283170303
+    },
+    "exposed_fifths_octaves": {
+      "count": 35,
+      "rate": 0.008778530223225483
+    },
+    "melodic_leap_limit": {
+      "count": 98,
+      "rate": 0.024579884625031353
+    },
+    "dissonance_resolution": {
+      "count": 0,
+      "rate": 0.0
+    }
+  },
+  "chorales_with_soft_violation": 87,
+  "strict_filter_rejection_rate": 0.87
+}

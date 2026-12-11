@@ -1,0 +1,21 @@
+:root {
+  --bg-canvas: #131314;
+  --bg-surface: #1E1F20;
+  --bg-hover: #282A2C;
+  --border-subtle: #2F3133;
+  --accent-primary: #8AB4F8;
+  --accent-secondary: #78D9EC;
+  --text-primary: #E3E3E3;
+  --text-secondary: #9AA0A6;
+  --status-success: #81C995;
+  --status-caution: #FDD663;
+  --status-error: #F28B82;
+  --font-ui: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  color-scheme: dark;
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}

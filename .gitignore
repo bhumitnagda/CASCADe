@@ -1,0 +1,73 @@
+# Secrets, credentials, and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+
+# Local/private datasets and user data
+/data/
+/datasets/
+/backend/data/
+/backend/datasets/
+/backend/.omr_cache/
+/demo_assets/
+*.sqlite
+*.sqlite3
+*.db
+
+# Model weights and generated experiment outputs
+/backend/core/model/checkpoints/
+*.pt
+*.pth
+*.ckpt
+/backend/experiments/outputs/
+
+# Python environments, bytecode, and test/tool caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Frontend dependencies and generated build output
+/frontend/node_modules/
+/frontend/dist/
+/frontend/coverage/
+/frontend/.vite/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+/start.txt
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local paper assets, generated IEEE figures, and LaTeX build artifacts
+paper_assets/
+/paper_assets/figures/*.pdf
+/paper_assets/generate_ieee_figures.py
+figures/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
