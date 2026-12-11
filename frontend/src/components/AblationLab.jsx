@@ -29,7 +29,7 @@ const MODES = [
 const MODE_COLORS = {
   always_relaxed: "#9AA0A6",
   strict: "#E3E3E3",
-  fixed_soft: "#78D9EC",
+  fixed_soft: "#AECBFA",
   scheduled: "#FDD663",
   adaptive: "#8AB4F8",
 };

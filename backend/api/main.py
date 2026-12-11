@@ -31,6 +31,15 @@ from core.data.omr_pipeline import (
     render_and_run_homr,
     run_homr_on_image,
 )
+from api import studio
+from core.data.notation import (
+    ENSEMBLE_PROFILES,
+    describe_profile,
+    render_notation_musicxml,
+    validate_ensemble,
+    validate_layout,
+)
+from core.preferences.preference_store import PreferenceStore, beat_features
 from core.data.score_adapter import (
     AdaptedScore,
     export_patched_score_bytes,
@@ -55,6 +64,8 @@ from core.rules.state_rules import (
     check_voice_crossing,
     check_voice_range,
 )
+from core.analysis.musicology_explainer import explain_beat
+from core.solver.constraints import constrain_steps
 from core.solver.dp_decoder import StepInput, compute_nll, decode_sequence
 from core.solver.repair_decoder import repair_score
 
@@ -116,6 +127,7 @@ class GenerateRequest(BaseModel):
     penalty_weight: float | None = Field(default=None, ge=0.0)
     adaptive_tau: float | None = Field(default=None, ge=0.0, le=1.0)
     beam_width: int = Field(default=16, ge=1, le=128)
+    constraints: studio.UserConstraintPatch | None = None
 
 
 class CompareRequest(BaseModel):
@@ -137,6 +149,9 @@ class AskRequest(BaseModel):
 
 
 class AuditRepairRequest(BaseModel):
+    constraints: studio.UserConstraintPatch | None = None
+    layout: Literal["grand_staff", "open_score"] | None = None
+    ensemble_profile: Literal["choir_satb", "piano", "string_quartet"] | None = None
     score_id: str
     mode: Literal[
         "always_relaxed", "strict", "fixed_soft", "scheduled", "adaptive"
@@ -754,6 +769,7 @@ def _build_score_payload(record: dict) -> dict:
             )
         audit_cards.append(card)
 
+    studio.attach_explanations(record, audit_cards)
     summary = repair.get("summary", {})
     attention = int(summary.get("rule_slips", 0)) + int(
         summary.get("critical_errors", 0)
@@ -784,7 +800,24 @@ def _build_score_payload(record: dict) -> dict:
     source_bytes = record.get("source_bytes")
     source_filename = record.get("source_filename")
     sheet_musicxml = None
-    if isinstance(source_bytes, bytes) and isinstance(source_filename, str):
+    notation_report = None
+    ensemble_profile = record.get("ensemble_profile") or "choir_satb"
+    if record.get("layout") or record.get("ensemble_profile"):
+        sheet_musicxml, notation_report = render_notation_musicxml(
+            adapted,
+            studio.active_chords(record),
+            studio.original_chords(record),
+            accepted,
+            {
+                int(card["step"])
+                for card in audit_cards
+                if card.get("quadrant") in {"rule_slip", "critical_error"}
+            },
+            record.get("layout") or "grand_staff",
+            ensemble_profile,
+            str(record.get("title", adapted.title)),
+        )
+    elif isinstance(source_bytes, bytes) and isinstance(source_filename, str):
         highlights, patches = _source_highlights(adapted, repair, accepted)
         sheet_musicxml = render_highlighted_musicxml(
             source_bytes,
@@ -865,6 +898,13 @@ def _build_score_payload(record: dict) -> dict:
         "total_duration_sec": total_duration_sec,
         "sheet_musicxml": sheet_musicxml,
         "run_narrative": run_narrative,
+        "layout": record.get("layout"),
+        "ensemble_profile": ensemble_profile,
+        "notation": notation_report,
+        "constraints": repair.get("constraints") or {},
+        "constraint_report": repair.get("constraint_report", []),
+        "can_undo": bool(record.get("constraint_history")),
+        "solve_ms": repair.get("solve_ms"),
     }
     return _json_safe(payload)
 
@@ -1389,6 +1429,7 @@ def _generate(
     penalty_weight: float | None,
     adaptive_tau: float | None,
     beam_width: int,
+    constraints: dict | None = None,
 ) -> dict:
     runtime = _runtime(app)
     preset = _preset(app, preset_id)
@@ -1409,6 +1450,8 @@ def _generate(
             preset["beats"][:seed_length],
             num_steps=num_steps,
         )
+    original_steps = steps
+    steps, constraint_report = constrain_steps(steps, constraints)
     result = decode_sequence(
         steps,
         mode=mode,
@@ -1425,6 +1468,8 @@ def _generate(
         selected_tau,
         runtime_ms,
     )
+    _attach_trace_explanations(preset, original_steps, enriched, selected_tau)
+    enriched["constraint_report"] = constraint_report
     enriched.update(
         {
             "preset": {
@@ -1445,6 +1490,74 @@ def _generate(
         }
     )
     return _json_safe(enriched)
+
+
+def _estimate_key(beats: list[dict]) -> str:
+    """Estimate a key signature for a preset passage with music21."""
+    from music21 import chord as m21chord
+    from music21 import stream as m21stream
+
+    try:
+        passage = m21stream.Stream()
+        for beat in beats:
+            passage.append(m21chord.Chord([int(m) for m in beat["chord"].values()]))
+        analyzed = passage.analyze("key")
+        return f"{analyzed.tonic.name.replace('-', 'b')} {analyzed.mode}"
+    except Exception:  # noqa: BLE001
+        return "C major"
+
+
+def _attach_trace_explanations(
+    preset: dict, steps: list[StepInput], enriched: dict, tau: float
+) -> None:
+    """Attach a musical explanation to every changed or flagged generated beat."""
+    trace = enriched.get("trace", [])
+    key_signature = preset.setdefault("key_signature", _estimate_key(preset["beats"]))
+    chords = [{v: int(item["chord"][v]) for v in VOICES} for item in trace]
+    for index, item in enumerate(trace):
+        step = steps[index]
+        preferred = max(step.candidates, key=lambda row: row[1])[0] if step.candidates else item["chord"]
+        preferred = {v: int(preferred[v]) for v in VOICES}
+        selected = chords[index]
+        rules = list(item.get("soft_violations", []))
+        if selected == preferred and not rules:
+            continue
+        beat = preset["beats"][index] if index < len(preset["beats"]) else {}
+        try:
+            item["musical_explanation"] = _trace_explanation(
+                index, item, beat, preset, chords, preferred, selected, rules,
+                key_signature, tau,
+            )
+        except Exception:  # noqa: BLE001 - explanations must never break generation
+            _LOGGER.exception("Could not explain generated beat %d.", index)
+
+
+def _trace_explanation(
+    index, item, beat, preset, chords, preferred, selected, rules, key_signature, tau
+) -> dict:
+    return explain_beat(
+        step=index,
+        voice_names=VOICES,
+        original_chord=preferred,
+        repaired_chord=selected,
+        prev_chord=chords[index - 1] if index else None,
+        next_chord=chords[index + 1] if index + 1 < len(chords) else None,
+        key_signature=key_signature,
+        rule_violations=rules,
+        measure=beat.get("measure") or index // 4 + 1,
+        beat=index % 4 + 1,
+        next_measure=(preset["beats"][index + 1].get("measure") or (index + 1) // 4 + 1)
+        if index + 1 < len(chords) and index + 1 < len(preset["beats"]) else None,
+        next_beat=(index + 1) % 4 + 1 if index + 1 < len(chords) else None,
+        diagnostics={
+            "uncertainty": item.get("uncertainty"),
+            "tau_threshold": tau,
+            "top2_margin": None
+            if item.get("uncertainty") is None
+            else 1.0 - float(item["uncertainty"]),
+            "blocked_candidates": item.get("hard_blocked_count"),
+        },
+    )
 
 
 def _count_high_u_errors(result: dict, tau: float) -> int:
@@ -1633,7 +1746,15 @@ async def upload_score(
     title: str | None = Form(default=None),
     mode: str = Form(default="adaptive"),
     fidelity_gamma: float = Form(default=1.5),
+    layout: str | None = Form(default=None),
+    ensemble_profile: str | None = Form(default=None),
 ) -> dict:
+    try:
+        validate_layout(layout)
+        validate_ensemble(ensemble_profile)
+    except ValueError as error:
+        await file.close()
+        raise HTTPException(status_code=400, detail=str(error)) from error
     extension = Path(file.filename or "").suffix.lower()
     if extension not in {".mid", ".midi", ".musicxml", ".mxl", ".xml"}:
         await file.close()
@@ -1694,6 +1815,8 @@ async def upload_score(
         "mode": mode,
         "fidelity_gamma": fidelity_gamma,
         "accepted_steps": list(repair["changed_steps"]),
+        "layout": layout,
+        "ensemble_profile": ensemble_profile,
         "page_image_path": None,
         "page_index": None,
         "page_count": None,
@@ -1834,6 +1957,24 @@ def audit_repair(request: AuditRepairRequest) -> dict:
         record["mode"] = next_mode
         record["fidelity_gamma"] = next_gamma
         record["accepted_steps"] = list(repair["changed_steps"])
+        record["rejected_steps"] = []
+        if record.get("constraints"):
+            repair = studio._resolve(record, _runtime(app)["model"], record["constraints"])
+            record["repair_result"] = repair
+            record["accepted_steps"] = list(repair["changed_steps"])
+    if request.layout is not None or request.ensemble_profile is not None:
+        if request.layout is not None:
+            record["layout"] = request.layout
+        if request.ensemble_profile is not None:
+            record["ensemble_profile"] = request.ensemble_profile
+    if request.constraints is not None:
+        studio.apply_constraints(
+            record,
+            _runtime(app)["model"],
+            request.constraints.to_dict(),
+            store=_preferences(),
+        )
+        repair = record["repair_result"]
 
     changed_steps = set(int(step) for step in repair["changed_steps"])
     accepted_steps = set(
@@ -1849,6 +1990,7 @@ def audit_repair(request: AuditRepairRequest) -> dict:
                 detail=f"Step {request.toggle_step} has no suggested repair.",
             )
         apply_fix = request.apply_fix
+        was_accepted = request.toggle_step in accepted_steps
         if apply_fix is True:
             accepted_steps.add(request.toggle_step)
         elif apply_fix is False:
@@ -1857,6 +1999,15 @@ def audit_repair(request: AuditRepairRequest) -> dict:
             accepted_steps.remove(request.toggle_step)
         else:
             accepted_steps.add(request.toggle_step)
+        now_accepted = request.toggle_step in accepted_steps
+        rejected_steps = set(int(s) for s in record.get("rejected_steps", []))
+        if now_accepted:
+            rejected_steps.discard(request.toggle_step)
+        else:
+            rejected_steps.add(request.toggle_step)
+        record["rejected_steps"] = sorted(rejected_steps)
+        if now_accepted != was_accepted:
+            _log_fix_decision(record, request.toggle_step, now_accepted)
     record["accepted_steps"] = sorted(accepted_steps)
     return _build_score_payload(record)
 
@@ -1955,6 +2106,156 @@ def export_score(request: ExportScoreRequest) -> Response:
     )
 
 
+def _preferences() -> PreferenceStore:
+    store = getattr(app.state, "preferences", None)
+    if store is None:
+        store = PreferenceStore()
+        app.state.preferences = store
+    return store
+
+
+def _log_fix_decision(record: dict, step: int, accepted: bool) -> None:
+    """Remember whether the musician took the proposed fix or kept the original."""
+    try:
+        repair = record["repair_result"]
+        original = studio.original_chords(record)
+        repaired = {
+            k: int(v) for k, v in repair["repaired_beats"][step]["chord"].items()
+        }
+        previous = studio.active_chords(record)[step - 1] if step else None
+        fixed = beat_features(repaired, previous, original[step])
+        kept = beat_features(original[step], previous, original[step])
+        _preferences().log_decision(
+            "accept_fix" if accepted else "keep_original",
+            chosen=fixed if accepted else kept,
+            rejected=kept if accepted else fixed,
+            score_id=record["adapted_score"].score_id,
+            step=step,
+            uncertainty=repair["original_beats"][step].get("uncertainty"),
+            ensemble_profile=record.get("ensemble_profile", "choir_satb"),
+        )
+    except Exception:  # noqa: BLE001 - preference logging must never break editing
+        _LOGGER.exception("Could not log preference decision.")
+
+
+@app.post("/score/{score_id}/notation")
+def score_notation(score_id: str, request: studio.NotationRequest) -> dict:
+    record = _get_uploaded_score(score_id)
+    if request.layout is not None:
+        record["layout"] = request.layout
+    if request.ensemble_profile is not None:
+        record["ensemble_profile"] = request.ensemble_profile
+    if not record.get("layout") and not record.get("ensemble_profile"):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide a layout or ensemble_profile to re-render the score.",
+        )
+    payload = _build_score_payload(record)
+    return {
+        "score_id": score_id,
+        "layout": payload["layout"] or "grand_staff",
+        "ensemble_profile": payload["ensemble_profile"],
+        "sheet_musicxml": payload["sheet_musicxml"],
+        "notation": payload["notation"],
+    }
+
+
+@app.get("/ensemble-profiles")
+def ensemble_profiles() -> dict:
+    return {
+        "layouts": ["grand_staff", "open_score"],
+        "profiles": [describe_profile(name) for name in ENSEMBLE_PROFILES],
+    }
+
+
+@app.post("/score/{score_id}/constraints")
+def score_constraints(score_id: str, request: studio.ConstraintRequest) -> dict:
+    record = _get_uploaded_score(score_id)
+    try:
+        outcome = studio.apply_constraints(
+            record,
+            _runtime(app)["model"],
+            request.to_dict(),
+            replace=request.replace,
+            store=_preferences(),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    payload = _build_score_payload(record)
+    return _json_safe({**outcome, "score": payload})
+
+
+@app.post("/score/{score_id}/constraints/undo")
+def score_constraints_undo(score_id: str) -> dict:
+    record = _get_uploaded_score(score_id)
+    if not studio.undo_constraints(record):
+        raise HTTPException(status_code=409, detail="Nothing to undo.")
+    return {"undone": True, "score": _build_score_payload(record)}
+
+
+@app.post("/score/{score_id}/alternatives")
+def score_alternatives(score_id: str, request: studio.AlternativesRequest) -> dict:
+    record = _get_uploaded_score(score_id)
+    try:
+        return _json_safe(
+            studio.make_alternatives(
+                record, _runtime(app)["model"], request, _runtime(app)
+            )
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/score/{score_id}/apply-alternative")
+def score_apply_alternative(
+    score_id: str, request: studio.ApplyAlternativeRequest
+) -> dict:
+    record = _get_uploaded_score(score_id)
+    try:
+        outcome = studio.apply_alternative(
+            record, _runtime(app)["model"], request.alternative_id, _preferences()
+        )
+    except KeyError as error:
+        raise HTTPException(
+            status_code=404,
+            detail="Unknown or expired alternative; request alternatives again.",
+        ) from error
+    if not outcome["achieved"]:
+        studio.undo_constraints(record)
+        reasons = [r.get("reason", "") for r in outcome["rejected"]]
+        raise HTTPException(
+            status_code=409,
+            detail=reasons[0] if reasons else "That voicing could not be applied.",
+        )
+    return _json_safe({**outcome, "score": _build_score_payload(record)})
+
+
+@app.post("/chat/musical")
+def chat_musical(request: studio.MusicalChatRequest) -> dict:
+    record = _get_uploaded_score(request.score_id)
+    return _json_safe(
+        studio.chat_musical(
+            record,
+            _runtime(app)["model"],
+            _runtime(app),
+            request,
+            _preferences(),
+            _build_score_payload,
+        )
+    )
+
+
+@app.get("/preferences/profile")
+def preferences_profile() -> dict:
+    return _preferences().profile()
+
+
+@app.post("/preferences/reset")
+def preferences_reset() -> dict:
+    _preferences().reset()
+    return _preferences().profile()
+
+
 @app.get("/presets")
 def presets() -> dict:
     runtime = _runtime(app)
@@ -1988,6 +2289,7 @@ def generate(request: GenerateRequest) -> dict:
         request.penalty_weight,
         request.adaptive_tau,
         request.beam_width,
+        request.constraints.to_dict() if request.constraints else None,
     )
 
 

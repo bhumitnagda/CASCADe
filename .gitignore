@@ -71,3 +71,6 @@ figures/
 *.out
 *.synctex.gz
 *.toc
+
+# Local musician-preference memory (SQLite)
+/backend/data/preferences.db

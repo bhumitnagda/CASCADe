@@ -629,6 +629,12 @@ export default function App() {
     }
   }, [activateUploadedScore, appendMessage, fidelityGamma, mode]);
 
+  const handleScoreUpdate = useCallback((updated) => {
+    if (!updated?.score_id) return;
+    cacheUploadedScore(updated);
+    setUploadedScore(updated);
+  }, [cacheUploadedScore]);
+
   const applyUploadedAudit = useCallback(async (updates) => {
     if (!uploadedScore?.score_id) return;
     if (fidelityGammaTimerRef.current !== null) {
@@ -1186,6 +1192,11 @@ export default function App() {
       if (event.code === "Space" && !isButton) {
         event.preventDefault();
         togglePlayback();
+      } else if (canvasOpen && (event.key === "[" || event.key === "]")) {
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent("cascade:jump-flagged", {
+          detail: { direction: event.key === "]" ? "next" : "previous" },
+        }));
       } else if (canvasOpen && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         event.preventDefault();
         selectBeat(selectedStep + (event.key === "ArrowRight" ? 1 : -1));
@@ -1430,6 +1441,7 @@ export default function App() {
               onToggleFix={(step, applyFix) => {
                 void applyUploadedAudit({ toggleStep: step, applyFix });
               }}
+              onScoreUpdate={handleScoreUpdate}
               onOpenUploadedScore={openUploadedScoreById}
               promptValue={input}
               onPromptChange={setInput}

@@ -415,3 +415,64 @@ export async function askAboutSequence(params) {
     };
   }
 }
+
+async function postJson(path, body) {
+  return requestJson(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
+export async function setScoreNotation(scoreId, { layout, ensembleProfile } = {}) {
+  const body = {};
+  if (layout) body.layout = layout;
+  if (ensembleProfile) body.ensemble_profile = ensembleProfile;
+  return postJson(`/score/${encodeURIComponent(scoreId)}/notation`, body);
+}
+
+export async function askHarmonyCoach({
+  scoreId,
+  message,
+  selectedStep,
+  selectedMeasure,
+  activeVoice,
+  history = [],
+  includeDiagnostics = false,
+}) {
+  return postJson("/chat/musical", {
+    score_id: scoreId,
+    message,
+    selected_step: Number.isInteger(selectedStep) ? selectedStep : null,
+    selected_measure: Number.isInteger(selectedMeasure) ? selectedMeasure : null,
+    active_voice: activeVoice || null,
+    history: history.slice(-6),
+    include_diagnostics: includeDiagnostics,
+  });
+}
+
+export async function getAlternatives(scoreId, { step, windowBefore = 0, windowAfter = 0 }) {
+  return postJson(`/score/${encodeURIComponent(scoreId)}/alternatives`, {
+    step,
+    window_before: windowBefore,
+    window_after: windowAfter,
+  });
+}
+
+export async function applyAlternative(scoreId, alternativeId) {
+  return postJson(`/score/${encodeURIComponent(scoreId)}/apply-alternative`, {
+    alternative_id: alternativeId,
+  });
+}
+
+export async function undoConstraints(scoreId) {
+  return postJson(`/score/${encodeURIComponent(scoreId)}/constraints/undo`, {});
+}
+
+export async function getPreferenceProfile() {
+  return requestJson("/preferences/profile");
+}
+
+export async function resetPreferences() {
+  return postJson("/preferences/reset", {});
+}
