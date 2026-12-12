@@ -30,6 +30,12 @@ from ..rules.general_rules import (
     evaluate_general_step,
 )
 from ..rules.state_rules import SATB_RANGES
+from .constraints import (
+    allowed_rules,
+    build_constraint_plan,
+    constrain_pool,
+    scaled_rule_cost,
+)
 
 
 _BADGE_COLORS = {
@@ -614,8 +620,16 @@ def repair_score(
     top_k: int = 8,
     penalty_weight: float | None = None,
     adaptive_tau: float | None = None,
+    constraints: dict | None = None,
+    ensemble_profile: str = "choir_satb",
 ) -> dict:
-    """Audit and minimally repair a score; a model/provider may be injected."""
+    """Audit and minimally repair a score; a model/provider may be injected.
+
+    ``constraints`` is an optional ``UserConstraintPatch`` dictionary with
+    ``pinned_notes``, ``voice_locks`` and ``local_rule_overrides``.  Hard
+    structural rules are always enforced; a pin that cannot satisfy them is
+    declined and explained in ``constraint_report``.
+    """
     voice_names = adapted.voice_names
     range_profile = adapted.range_profile
     if voice_names not in SUPPORTED_VOICES:
@@ -637,6 +651,7 @@ def repair_score(
     effective_tau = DEFAULT_ADAPTIVE_TAU if adaptive_tau is None else adaptive_tau
     provider = _probability_provider(model)
     beats = adapted.beats
+    plan = build_constraint_plan(constraints, voice_names, len(beats))
     original_chords = [
         {voice: int(beat["chord"][voice]) for voice in voice_names}
         for beat in beats
@@ -749,7 +764,25 @@ def repair_score(
         audits[next_index].transition_attribution = "attributed_to_predecessor"
         _reclassify_audit(audits[next_index], effective_surprise_threshold)
 
+    for index, audit in enumerate(audits):
+        permitted = allowed_rules(plan.override_for(index))
+        if not permitted:
+            continue
+        kept = [rule for rule in audit.soft_violations if rule not in permitted]
+        if len(kept) != len(audit.soft_violations):
+            audit.soft_violations = kept
+            audit.incoming_transition_violations = [
+                rule for rule in audit.incoming_transition_violations
+                if rule not in permitted
+            ]
+            audit.outgoing_transition_violations = [
+                rule for rule in audit.outgoing_transition_violations
+                if rule not in permitted
+            ]
+            _reclassify_audit(audit, effective_surprise_threshold)
+
     candidate_pools: list[list[dict[str, int]]] = []
+    constraint_reports: list[dict] = []
     fallback_steps: set[int] = set()
     transition_unlocked_steps: set[int] = set()
     for index, (beat, audit) in enumerate(zip(beats, audits)):
@@ -764,12 +797,25 @@ def repair_score(
         if index > 0 and not bool(beat.get("is_phrase_break", False)):
             transition_unlocked_steps.add(index - 1)
 
+    constrained_steps = plan.constrained_steps()
     for index, (beat, original, audit) in enumerate(zip(beats, original_chords, audits)):
-        if index not in transition_unlocked_steps and (
+        required, sources = plan.required_for(index, original)
+        needs_pool = any(original[voice] != midi for voice, midi in required.items())
+        if not needs_pool and index not in transition_unlocked_steps and (
             audit.quadrant == "clean"
             or (mode == "adaptive" and audit.quadrant == "expressive_liberty")
         ):
             candidate_pools.append([original])
+            if index in constrained_steps and required:
+                constraint_reports.append(
+                    {
+                        "step": index,
+                        "required": dict(required),
+                        "sources": dict(sources),
+                        "status": "applied",
+                        "reason": "",
+                    }
+                )
             continue
         candidates, used_fallback = _candidate_pool(
             original,
@@ -782,6 +828,22 @@ def repair_score(
             top_k,
             range_profile,
         )
+        if required and not used_fallback:
+            candidates, report = constrain_pool(
+                step=index,
+                pool=candidates,
+                original=original,
+                required=required,
+                sources=sources,
+                voice_names=voice_names,
+                chord_ctx=beat.get("chord_ctx"),
+                mode=mode,
+                penalty_weight=effective_penalty,
+                adaptive_tau=effective_tau,
+                range_profile=range_profile,
+                ensemble_profile=ensemble_profile,
+            )
+            constraint_reports.append(report)
         candidate_pools.append(candidates)
         if used_fallback:
             fallback_steps.add(index)
@@ -840,10 +902,20 @@ def repair_score(
                     candidate,
                     voice_names,
                 )
-                rule_cost = result.cost
+                step_override = plan.override_for(index)
+                rule_cost = scaled_rule_cost(
+                    result.cost,
+                    result.soft_violations,
+                    step_override,
+                )
                 if not math.isfinite(rule_cost):
                     continue
-                fidelity_cost = gamma * _pitch_fidelity_distance(
+                fidelity_scale = (
+                    float(step_override.get("fidelity_scale", 1.0))
+                    if step_override
+                    else 1.0
+                )
+                fidelity_cost = gamma * fidelity_scale * _pitch_fidelity_distance(
                     candidate,
                     original_chords[index],
                     voice_names,
@@ -1024,10 +1096,11 @@ def repair_score(
                 "soft_violations": list(repaired_evaluations[index].soft_violations),
             }
         )
-        if audit.quadrant != "clean":
-            audit_cards.append(
-                _make_audit_card(beat, audit, original, repaired, voice_names)
-            )
+        if audit.quadrant != "clean" or changed:
+            card = _make_audit_card(beat, audit, original, repaired, voice_names)
+            if audit.quadrant == "clean":
+                card["user_constraint"] = True
+            audit_cards.append(card)
 
     summary = {
         "total_beats": len(beats),
@@ -1062,6 +1135,8 @@ def repair_score(
         "changed_steps": changed_steps,
         "audit_cards": audit_cards,
         "summary": summary,
+        "constraints": plan.raw,
+        "constraint_report": constraint_reports,
     }
     return _json_safe(result)
 

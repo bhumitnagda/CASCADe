@@ -315,6 +315,19 @@ Then open <http://127.0.0.1:5173/>.
 6. **Upload your own score** (MIDI, MusicXML, or PDF/image via OMR), run **audit & repair**, then **export** the original or repaired version as MIDI or MusicXML.
 7. Use the **Ablation Lab** to view benchmark results across modes.
 
+### Musical co-composer studio (V2)
+
+With an uploaded score open in the canvas:
+
+- **Audit Notes | Harmony Coach** (left rail). The coach answers in musical terms: *Why this note change?*, *Keep original Soprano & re-voice inner parts*, *Show 3 harmonic alternatives*, or free text such as *"Keep E5 in Soprano here and fix the other voices"*, *"Don't touch the melody in measure 73"*, *"Allow the big leap in Soprano"*, *"What key is this in?"*. The Viterbi solver and `music21` supply every pitch and fact; the chat only narrates them.
+- **Three alternatives per beat** (Smooth & Classical, Contrary Motion, Original-Anchored) with **Preview** (piano) and **Apply**. Pins, voice locks and local rule overrides re-solve live, never break the hard rules (range, crossing), and can be undone.
+- **Score Layout** (`Grand Staff` / `Open Score`) and **Ensemble / Clefs** (`Choir SATB`, `Piano`, `String Quartet` with a Viola alto clef) re-engrave the score without re-uploading.
+- **Diagnostics: Off** by default. Switch it on to reveal uncertainty, top-2 margin, tau and NLL in the inspector and coach.
+- **Keys:** `Space` play/pause, `[` / `]` previous / next flagged beat.
+- A small **taste profile** learns from your accept / keep / pick / pin choices (stored locally in `backend/data/preferences.db`, git-ignored). It never changes the model or the hard rules.
+
+The coach works fully offline. If [Ollama](https://ollama.com) is running locally it can optionally rephrase the verified facts (set `CASCADE_OLLAMA_MODEL` to choose a model); replies that invent notes or mention solver jargon are discarded in favour of the built-in prose.
+
 ---
 
 ## API reference
@@ -335,6 +348,12 @@ Then open <http://127.0.0.1:5173/>.
 | GET | `/uploads/{score_id}/page.png` | Rendered page image |
 | POST | `/audit-repair` | Audit an uploaded score and repair flagged beats |
 | POST | `/export-score` | Export as MIDI or MusicXML |
+| POST | `/score/{id}/constraints`, `/score/{id}/constraints/undo` | Pin notes, lock voices, override rules (live re-solve) / undo |
+| POST | `/score/{id}/alternatives`, `/score/{id}/apply-alternative` | Top-3 distinct voicings for a beat / commit one |
+| POST | `/score/{id}/notation` | Re-engrave with `layout` and `ensemble_profile` |
+| GET | `/ensemble-profiles` | Clefs and playable ranges per ensemble |
+| POST | `/chat/musical` | Grounded harmony coach (explain / pin / alternatives / Q&A) |
+| GET, POST | `/preferences/profile`, `/preferences/reset` | Personal taste profile |
 
 Example request body for `/generate`:
 
@@ -390,6 +409,8 @@ Experiments (outputs are written to `backend/experiments/outputs/`, which is git
 | Allowed CORS origins | `backend/api/main.py` | `localhost:5173`, `127.0.0.1:5173` |
 | Path to the `homr` OMR CLI | env var `HOMR_CLI_PATH` (else `.venv-omr` in the project) | auto-detected |
 | OMR thread count | env var `CASCADE_OMR_THREADS` | automatic |
+| Local Ollama model for coach prose (optional) | env var `CASCADE_OLLAMA_MODEL` (`CASCADE_OLLAMA_URL`, default `http://127.0.0.1:11434`) | off unless Ollama answers within 1.5 s |
+| Preference database | env var `CASCADE_PREFERENCES_DB` | `backend/data/preferences.db` |
 | Adaptive threshold tau | request field `adaptive_tau` | `0.6455` |
 | Penalty weight | request field `penalty_weight` | `0.12` |
 | Beam width | request field `beam_width` | `16` |

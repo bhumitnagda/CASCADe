@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { currentPlayheadSec } from "../audio/playheadClock.js";
 
 const VOICE_LABELS = {
   S: "Soprano",
@@ -9,8 +10,8 @@ const VOICE_LABELS = {
 const VOICE_COLORS = [
   "var(--accent-primary)",
   "var(--status-success)",
-  "var(--accent-secondary)",
   "var(--status-caution)",
+  "var(--status-error)",
 ];
 
 function TimedNoteEventRoll({
@@ -26,6 +27,7 @@ function TimedNoteEventRoll({
 }) {
   const scrollRef = useRef(null);
   const gestureRef = useRef(null);
+  const playheadRef = useRef(null);
   const suppressClickRef = useRef(false);
   const clickResetRef = useRef(null);
   useEffect(() => () => {
@@ -77,6 +79,22 @@ function TimedNoteEventRoll({
   const width = Math.max(900, left + right + duration * pixelsPerSecond);
   const height = top + rowHeight * voices.length + 28;
   const xForTime = (seconds) => left + Number(seconds) * pixelsPerSecond;
+  const playbackSecRef = useRef(playbackSec);
+  playbackSecRef.current = playbackSec;
+  // The playhead is moved by requestAnimationFrame via a GPU-composited
+  // transform, so playback never re-renders React on each frame.
+  useEffect(() => {
+    const node = playheadRef.current;
+    if (!node) return undefined;
+    let frame = 0;
+    const place = () => {
+      const seconds = playbackActive ? currentPlayheadSec() : playbackSecRef.current;
+      node.style.transform = `translate3d(${xForTime(seconds)}px, 0, 0)`;
+      if (playbackActive) frame = window.requestAnimationFrame(place);
+    };
+    place();
+    return () => window.cancelAnimationFrame(frame);
+  }, [playbackActive, playbackSec, pixelsPerSecond]);
   const tickSeconds = duration > 80 ? 8 : duration > 40 ? 4 : 2;
   const flaggedByStep = new Map();
   for (const event of noteEvents) {
@@ -231,8 +249,8 @@ function TimedNoteEventRoll({
           const fixedIsActive = audioVersion === "fixed"
             && event.accepted === true
             && Number(event.active_midi) !== Number(event.midi);
-          const markerColor = fixedIsActive ? "#15803D" : "#1D4ED8";
-          const markerStroke = fixedIsActive ? "#86EFAC" : "#93C5FD";
+          const markerColor = fixedIsActive ? "#81C995" : "#8AB4F8";
+          const markerStroke = fixedIsActive ? "#81C995" : "#8AB4F8";
           return (
             <g
               className="piano-defect-marker"
@@ -272,7 +290,7 @@ function TimedNoteEventRoll({
                 y="1"
               />
               <text
-                fill="#FFFFFF"
+                fill="#131314"
                 fontSize="8"
                 fontWeight="700"
                 x={Math.min(x, width - Math.max(62, badge.length * 5.3) - 4) + 5}
@@ -329,8 +347,8 @@ function TimedNoteEventRoll({
             && fixedMidi !== originalMidi;
           const activeMidi = fixedIsActive ? fixedMidi : originalMidi;
           const ghostMidi = fixedIsActive ? originalMidi : proposedMidi;
-          const activeColor = fixedIsActive ? "#15803D" : "#1D4ED8";
-          const ghostColor = fixedIsActive ? "#93C5FD" : "#86EFAC";
+          const activeColor = fixedIsActive ? "#81C995" : "#8AB4F8";
+          const ghostColor = fixedIsActive ? "#8AB4F8" : "#81C995";
           return (
             <g
               aria-label={`${event.voice} ${event.note_name}, measure ${event.measure}, beat ${event.beat}`}
@@ -350,7 +368,7 @@ function TimedNoteEventRoll({
               {proposedFix && (
                 <>
                   <line
-                    stroke={audioVersion === "fixed" ? "#86EFAC" : "#93C5FD"}
+                    stroke={audioVersion === "fixed" ? "#81C995" : "#8AB4F8"}
                     strokeWidth="2"
                     x1={startX + noteWidth / 2}
                     x2={startX + noteWidth / 2}
@@ -366,7 +384,7 @@ function TimedNoteEventRoll({
                     y={pitchY(ghostMidi)}
                     fill={ghostColor}
                     opacity="0.58"
-                    stroke={audioVersion === "fixed" ? "#93C5FD" : "#86EFAC"}
+                    stroke={audioVersion === "fixed" ? "#8AB4F8" : "#81C995"}
                     strokeDasharray="4 3"
                     strokeWidth="2"
                   />
@@ -378,53 +396,55 @@ function TimedNoteEventRoll({
                 height={noteHeight}
                 opacity={event.is_flagged ? (selected ? 1 : 0.96) : 0.4}
                 rx="4"
-                stroke={event.is_flagged ? "#FFFFFF" : "none"}
+                stroke={event.is_flagged ? "#E3E3E3" : "none"}
                 strokeWidth={event.is_flagged ? 2.5 : 0}
                 width={noteWidth}
                 x={startX}
                 y={pitchY(activeMidi) - (event.is_flagged ? 2 : 0)}
               />
               {noteWidth > (event.is_flagged ? 19 : 32) && (
-                <text fill="#FFFFFF" fontSize={event.is_flagged ? "8" : "7"} fontWeight={event.is_flagged ? "700" : "400"} textAnchor="middle" x={startX + noteWidth / 2} y={pitchY(activeMidi) + (event.is_flagged ? 7 : 6)}>
+                <text fill="#131314" fontSize={event.is_flagged ? "8" : "7"} fontWeight={event.is_flagged ? "700" : "400"} textAnchor="middle" x={startX + noteWidth / 2} y={pitchY(activeMidi) + (event.is_flagged ? 7 : 6)}>
                   {audioVersion === "original" ? event.note_name : event.active_note_name || event.suggested_note_name || event.note_name}
                 </text>
               )}
             </g>
           );
         })}
-        <line
-          className="piano-roll-playhead"
-          stroke="#78D9EC"
-          strokeWidth="2"
-          x1={xForTime(playbackSec)}
-          x2={xForTime(playbackSec)}
-          y1={top - 8}
-          y2={height - 8}
-        />
-        <path
-          aria-label="Playback playhead"
-          aria-valuemax={duration}
-          aria-valuemin={0}
-          aria-valuenow={playbackSec}
-          className="piano-roll-playhead-handle"
-          d={`M${xForTime(playbackSec) - 7} 15 H${xForTime(playbackSec) + 7} L${xForTime(playbackSec)} 24 Z`}
-          fill="#78D9EC"
-          role="slider"
-          onKeyDown={(event) => {
-            const step = event.key === "ArrowLeft" ? -0.1 : event.key === "ArrowRight" ? 0.1 : 0;
-            const target = event.key === "Home"
-              ? 0
-              : event.key === "End"
-                ? duration
-                : Math.max(0, Math.min(duration, playbackSec + step));
-            if (step === 0 && event.key !== "Home" && event.key !== "End") return;
-            event.preventDefault();
-            onSeek?.(target, { continuePlayback: playbackActive });
-          }}
-          tabIndex={0}
-          stroke="#131314"
-          strokeWidth="1"
-        />
+        <g className="piano-roll-playhead-group" ref={playheadRef}>
+          <line
+            className="piano-roll-playhead"
+            stroke="#8AB4F8"
+            strokeWidth="2"
+            x1={0}
+            x2={0}
+            y1={top - 8}
+            y2={height - 8}
+          />
+          <path
+            aria-label="Playback playhead"
+            aria-valuemax={duration}
+            aria-valuemin={0}
+            aria-valuenow={playbackSec}
+            className="piano-roll-playhead-handle"
+            d="M-7 15 H7 L0 24 Z"
+            fill="#8AB4F8"
+            role="slider"
+            onKeyDown={(event) => {
+              const step = event.key === "ArrowLeft" ? -0.1 : event.key === "ArrowRight" ? 0.1 : 0;
+              const target = event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? duration
+                  : Math.max(0, Math.min(duration, playbackSec + step));
+              if (step === 0 && event.key !== "Home" && event.key !== "End") return;
+              event.preventDefault();
+              onSeek?.(target, { continuePlayback: playbackActive });
+            }}
+            tabIndex={0}
+            stroke="#131314"
+            strokeWidth="1"
+          />
+        </g>
       </svg>
     </div>
   );
@@ -574,7 +594,7 @@ export default function PianoRoll({
                 fill={isSelected ? "rgba(138, 180, 248, 0.1)" : "transparent"}
                 height={height - top + 2}
                 rx="4"
-                stroke={isPlaying ? "var(--accent-secondary)" : isRelaxed ? "rgba(253, 214, 99, 0.38)" : "transparent"}
+                stroke={isPlaying ? "var(--accent-primary)" : isRelaxed ? "rgba(253, 214, 99, 0.38)" : "transparent"}
                 strokeWidth={isPlaying || isRelaxed ? 1 : 0}
                 width={Math.max(beatWidth - 1, 1)}
                 x={x + 0.5}

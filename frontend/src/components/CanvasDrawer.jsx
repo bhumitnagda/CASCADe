@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CircleHelp,
   FileStack,
@@ -7,8 +7,17 @@ import {
   Play,
   Upload,
 } from "lucide-react";
+import {
+  getPreferenceProfile,
+  resetPreferences,
+  setScoreNotation,
+} from "../api/cascadeApi.js";
+import { playNoteEvents } from "../audio/satbPlayer.js";
+import { setPlayhead, setPlayheadPlaying } from "../audio/playheadClock.js";
 import AudioTransport from "./AudioTransport.jsx";
 import DpInspector from "./DpInspector.jsx";
+import HarmonyCoach from "./HarmonyCoach.jsx";
+import { DiagnosticsBlock, ExplanationFacts, MusicalText } from "./musicalText.jsx";
 import PianoRoll from "./PianoRoll.jsx";
 // Future scope: PDF OMR — SheetOverlay is kept for a later PDF scanning workflow.
 // import SheetOverlay from "./SheetOverlay.jsx";
@@ -24,6 +33,18 @@ const VOICE_LABELS = {
   A: "Alto",
   T: "Tenor",
   B: "Bass",
+};
+const LAYOUT_OPTIONS = [
+  ["grand_staff", "Grand Staff"],
+  ["open_score", "Open Score (4-Staff)"],
+];
+const ENSEMBLE_OPTIONS = [
+  ["choir_satb", "Choir SATB"],
+  ["piano", "Piano"],
+  ["string_quartet", "String Quartet"],
+];
+const ENSEMBLE_VOICE_LABELS = {
+  string_quartet: { S: "Violin I", A: "Violin II", T: "Viola", B: "Cello" },
 };
 
 export default function CanvasDrawer({
@@ -63,6 +84,7 @@ export default function CanvasDrawer({
   promptValue = "",
   onPromptChange,
   loading = false,
+  onScoreUpdate,
 }) {
   const [tab, setTab] = useState("music");
   const [sheetView, setSheetView] = useState("sheet");
@@ -72,6 +94,17 @@ export default function CanvasDrawer({
   const [soloVoices, setSoloVoices] = useState(() => new Set());
   const [composerText, setComposerText] = useState("");
   const [sheetZoom, setSheetZoom] = useState("Fit");
+  const [railMode, setRailMode] = useState("audit");
+  const [diagnostics, setDiagnostics] = useState(false);
+  const [notationBusy, setNotationBusy] = useState(false);
+  const [notationError, setNotationError] = useState("");
+  const [taste, setTaste] = useState(null);
+  const previewRef = useRef(null);
+  // Must keep a stable identity: AudioTransport resets playback when it changes.
+  const handlePlaybackState = useCallback((active) => {
+    setPlayheadPlaying(active);
+    setNotePlaybackActive(active);
+  }, []);
   const transportRef = useRef(null);
   const uploadRef = useRef(null);
   const mutedVoicesRef = useRef(mutedVoices);
@@ -126,6 +159,83 @@ export default function CanvasDrawer({
       : null,
     [issueStart, issueBeatSeconds, selectedIssue, totalDurationSec],
   );
+  const flaggedSteps = useMemo(
+    () => (uploadedScore?.flagged_measures || [])
+      .map((flag) => Number(flag.step))
+      .filter(Number.isInteger)
+      .sort((left, right) => left - right),
+    [uploadedScore?.flagged_measures],
+  );
+  const selectedCard = (uploadedScore?.audit_cards || []).find(
+    (card) => Number(card.step) === Number(selectedStep),
+  );
+  const selectedExplanation = selectedCard?.musical_explanation || null;
+  const ensembleProfile = uploadedScore?.ensemble_profile || "choir_satb";
+  const layoutChoice = uploadedScore?.layout || null;
+  const scoreSignature = `${uploadedScore?.score_id}|${(uploadedScore?.accepted_steps || []).join(",")}|${uploadedScore?.can_undo}`;
+  const refreshTaste = () => {
+    getPreferenceProfile().then(setTaste).catch(() => setTaste(null));
+  };
+  useEffect(() => {
+    if (!uploaded) return;
+    refreshTaste();
+  }, [uploaded, scoreSignature]);
+  const changeNotation = async (patch) => {
+    if (!uploadedScore?.score_id || notationBusy) return;
+    setNotationBusy(true);
+    setNotationError("");
+    try {
+      const result = await setScoreNotation(uploadedScore.score_id, {
+        layout: patch.layout || layoutChoice || "grand_staff",
+        ensembleProfile: patch.ensembleProfile || ensembleProfile,
+      });
+      onScoreUpdate?.({
+        ...uploadedScore,
+        sheet_musicxml: result.sheet_musicxml,
+        layout: result.layout,
+        ensemble_profile: result.ensemble_profile,
+        notation: result.notation,
+      });
+    } catch (error) {
+      setNotationError(error.message);
+    } finally {
+      setNotationBusy(false);
+    }
+  };
+  const previewAlternative = async (alternative) => {
+    try {
+      if (notePlaybackActive) transportRef.current?.toggle();
+      previewRef.current?.stop?.();
+      previewRef.current = await playNoteEvents(alternative.note_events, {
+        instrument: "piano",
+        version: "fixed",
+        onStop: () => { previewRef.current = null; },
+      });
+    } catch (error) {
+      setNotationError(`Preview failed: ${error.message}`);
+    }
+  };
+  useEffect(() => () => previewRef.current?.stop?.(), []);
+
+  // Map a playback time to its beat step. Only flagged notes carry a step, so
+  // unflagged notes are resolved through the beat grid (never "step 0").
+  const stepAtSeconds = (seconds) => {
+    const event = noteEvents.find((item) => (
+      Number(item.start_sec) <= seconds
+      && Number(item.start_sec) + Number(item.duration_sec) > seconds
+    ));
+    if (!event) return null;
+    if (Number.isInteger(event.step)) return event.step;
+    const offsets = uploadedScore?.beat_offsets_ql || [];
+    const ql = Number(event.offset_ql);
+    if (!offsets.length || !Number.isFinite(ql)) return null;
+    let step = null;
+    for (let index = 0; index < offsets.length; index += 1) {
+      if (offsets[index] <= ql + 1e-6) step = index;
+      else break;
+    }
+    return step;
+  };
   const selectAndSeek = (step) => {
     const targetStep = Number(step);
     onSelectStep?.(targetStep);
@@ -146,6 +256,25 @@ export default function CanvasDrawer({
     }
     transportRef.current?.seekTo(target);
   };
+  useEffect(() => {
+    const onJump = (event) => {
+      if (!flaggedSteps.length) return;
+      const direction = event.detail?.direction === "previous" ? -1 : 1;
+      const current = Number(selectedStep);
+      const target = direction > 0
+        ? flaggedSteps.find((step) => step > current) ?? flaggedSteps[0]
+        : [...flaggedSteps].reverse().find((step) => step < current)
+          ?? flaggedSteps[flaggedSteps.length - 1];
+      selectAndSeek(target);
+    };
+    const onToggle = () => transportRef.current?.toggle();
+    window.addEventListener("cascade:jump-flagged", onJump);
+    window.addEventListener("cascade:toggle-transport", onToggle);
+    return () => {
+      window.removeEventListener("cascade:jump-flagged", onJump);
+      window.removeEventListener("cascade:toggle-transport", onToggle);
+    };
+  });
   const toggleMute = (voice) => {
     if (soloVoicesRef.current.has(voice)) return;
     setMutedVoices((current) => {
@@ -229,6 +358,24 @@ export default function CanvasDrawer({
       </header>
       <div className="studio-body">
         <aside className="studio-chat-rail" aria-label="CASCADe audit and chat">
+          {uploaded && (
+            <div aria-label="Left rail mode" className="rail-switch" role="tablist">
+              {[["audit", "Audit Notes"], ["coach", "Harmony Coach"]].map(([value, label]) => (
+                <button
+                  aria-selected={railMode === value}
+                  className={railMode === value ? "active" : ""}
+                  key={value}
+                  onClick={() => setRailMode(value)}
+                  role="tab"
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="rail-panes">
+            <div aria-hidden={railMode !== "audit"} className={`rail-pane${railMode === "audit" ? " active" : ""}`}>
             {uploaded ? (
               <>
                 <div className="studio-chat-scroll">
@@ -265,7 +412,11 @@ export default function CanvasDrawer({
                             <span className={card.accepted ? "fixed" : "original"}>{card.accepted ? "Fix Applied" : "Original Active"}</span>
                           </div>
                           <span>Beat {Number(card.step) + 1} · Measure {card.measure ?? "—"}, Beat {card.beat ?? Number(card.step) + 1}</span>
-                          <p>{card.explanation}</p>
+                          <p>
+                            {card.musical_explanation?.musician_summary
+                              ? <MusicalText text={card.musical_explanation.musician_summary} />
+                              : card.explanation}
+                          </p>
                           {changes.map((change, index) => {
                             const voice = typeof change === "string" ? change : change.voice;
                             return <span className="studio-diff-pill" key={voice || index}>{voice}: {card.original_notes?.[voice] || "—"} → {card.repaired_notes?.[voice] || "—"}</span>;
@@ -339,8 +490,65 @@ export default function CanvasDrawer({
             ) : (
               <div className="studio-chat-scroll"><p className="studio-chat-narrative">{activeRun?.run_narrative || "Explore the active Bach run."}</p></div>
             )}
+            </div>
+            {uploaded && (
+              <div aria-hidden={railMode !== "coach"} className={`rail-pane${railMode === "coach" ? " active" : ""}`}>
+                <HarmonyCoach
+                  diagnostics={diagnostics}
+                  onPreferenceChange={refreshTaste}
+                  onPreview={previewAlternative}
+                  onScoreUpdate={onScoreUpdate}
+                  score={uploadedScore}
+                  selectedStep={selectedStep}
+                />
+              </div>
+            )}
+          </div>
           </aside>
         <main className="studio-center">
+      {uploaded && (
+        <div aria-label="Studio options" className="studio-toolbar" role="toolbar">
+          {sheetView === "sheet" && (
+            <div aria-label="Score layout" className="seg-control" role="group">
+              <span className="seg-label">Score Layout</span>
+              {LAYOUT_OPTIONS.map(([value, label]) => (
+                <button
+                  aria-pressed={layoutChoice === value}
+                  className={layoutChoice === value ? "active" : ""}
+                  disabled={notationBusy}
+                  key={value}
+                  onClick={() => changeNotation({ layout: value })}
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <label className="select-control">
+            <span className="seg-label">Ensemble / Clefs</span>
+            <select
+              aria-label="Ensemble and clefs"
+              disabled={notationBusy}
+              onChange={(event) => changeNotation({ ensembleProfile: event.target.value })}
+              value={ensembleProfile}
+            >
+              {ENSEMBLE_OPTIONS.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            aria-pressed={diagnostics}
+            className={`diagnostics-pill${diagnostics ? " on" : ""}`}
+            onClick={() => setDiagnostics((value) => !value)}
+            type="button"
+          >
+            Diagnostics: {diagnostics ? "On" : "Off"}
+          </button>
+          {notationError && <span className="toolbar-error" role="alert">{notationError}</span>}
+        </div>
+      )}
       {!uploaded && (
         <div aria-label="Canvas views" className="canvas-tabs" role="tablist">
           {TABS.map(({ id, label, icon: Icon }) => (
@@ -490,14 +698,12 @@ export default function CanvasDrawer({
                 onMagnifyRequestHandled={onMagnifyRequestHandled}
                 onMagnifyPhaseChange={onMagnifyPhaseChange}
                 onMagnifyStart={onMagnifyStart}
-                onPlaybackStateChange={setNotePlaybackActive}
+                onPlaybackStateChange={handlePlaybackState}
                 onPlaybackTime={(seconds) => {
+                  setPlayhead(seconds, true);
                   setPlaybackSec(seconds);
-                  const event = noteEvents.find((item) => (
-                    Number(item.start_sec) <= seconds
-                    && Number(item.start_sec) + Number(item.duration_sec) > seconds
-                  ));
-                  if (event) onSelectStep?.(Number(event.step));
+                  const step = stepAtSeconds(seconds);
+                  if (step !== null) onSelectStep?.(step);
                 }}
                 resetKey={uploadedScore?.score_id || activeRun?.preset?.id || "preset-run"}
                 soloVoices={soloVoices}
@@ -548,7 +754,7 @@ export default function CanvasDrawer({
                     <div className="studio-voice-row" key={voice}>
                       <span className="studio-voice-name">
                         <i style={{ background: ["#8AB4F8", "#81C995", "#FDD663", "#F28B82"][voiceIndex % 4] }} />
-                        {VOICE_LABELS[voice] || voice}
+                        {(ENSEMBLE_VOICE_LABELS[ensembleProfile] || VOICE_LABELS)[voice] || VOICE_LABELS[voice] || voice}
                       </span>
                       <button
                         title={solo ? "Deselect Solo first to enable Mute" : "Silence this voice"}
@@ -584,6 +790,36 @@ export default function CanvasDrawer({
                 <h3>Selected Defect</h3>
                 <p>{selectedIssue.note_name || "Flagged beat"} · {selectedIssue.voice || ""}</p>
               </section>
+            )}
+            {uploaded && (
+              <section className="studio-inspector-section beat-inspector" aria-label="Selected beat">
+                <h3>Musical Reading</h3>
+                {selectedExplanation ? (
+                  <>
+                    <span className="loc-pill">{selectedExplanation.location}</span>
+                    <ExplanationFacts explanation={selectedExplanation} />
+                    <p className="musical-prose"><MusicalText text={selectedExplanation.musician_summary} /></p>
+                    {diagnostics && <DiagnosticsBlock diagnostics={selectedExplanation.research_diagnostics} />}
+                  </>
+                ) : (
+                  <p className="studio-inspector-help">
+                    Select a flagged beat to read what changed and why, in musical terms.
+                  </p>
+                )}
+              </section>
+            )}
+            {uploaded && taste && taste.decision_count >= 3 && (
+              <footer className="taste-footer">
+                <span>
+                  Taste profile: {taste.calibrated ? taste.summary : `still learning (${taste.decision_count} choices)`}
+                </span>
+                <button
+                  onClick={() => resetPreferences().then(setTaste).catch(() => setTaste(null))}
+                  type="button"
+                >
+                  Reset
+                </button>
+              </footer>
             )}
         </aside>
       </div>

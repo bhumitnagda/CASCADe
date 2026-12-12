@@ -1,21 +1,97 @@
 :root {
+  /* Surfaces */
   --bg-canvas: #131314;
   --bg-surface: #1E1F20;
   --bg-hover: #282A2C;
-  --border-subtle: #2F3133;
-  --accent-primary: #8AB4F8;
-  --accent-secondary: #78D9EC;
+  --bg-recessed: #17181A;
+  --border-subtle: #2F3136;
+
+  /* Text */
   --text-primary: #E3E3E3;
   --text-secondary: #9AA0A6;
+  --text-tertiary: #747775;
+
+  /* Accents: calm, never saturated */
+  --accent-primary: #8AB4F8;
+  --accent-secondary: #AECBFA;
   --status-success: #81C995;
   --status-caution: #FDD663;
   --status-error: #F28B82;
-  --font-ui: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --accent-primary-wash: rgb(138 180 248 / 14%);
+  --status-success-wash: rgb(129 201 149 / 14%);
+  --status-caution-wash: rgb(253 214 99 / 12%);
+  --status-error-wash: rgb(242 139 130 / 14%);
+
+  /* Motion: a single restrained curve */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --dur-hover: 120ms;
+  --dur-swap: 180ms;
+  --dur-drawer: 220ms;
+
+  /* Type */
+  --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  --line-prose: 1.5;
+
   color-scheme: dark;
   font-family: var(--font-ui);
   color: var(--text-primary);
   background: var(--bg-canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  scrollbar-width: thin;
+  scrollbar-color: #3C4043 transparent;
+}
+
+/* Ultra-thin dark scrollbars so default grey Windows bars never clash. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3C4043 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #3C4043;
+  border-radius: 6px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #5F6368;
+}
+
+/* Monospace + tabular numerals strictly for timestamps, locations and pitches. */
+.mono,
+.tabular,
+.studio-reference-badge,
+.pitch-pill,
+.loc-pill,
+.roman-tag {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono,
+.pitch-pill,
+.loc-pill,
+.roman-tag {
+  font-family: var(--font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
