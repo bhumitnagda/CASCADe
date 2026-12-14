@@ -7,6 +7,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  askAboutSequence,
   auditUploadedScore,
   compareSequences,
   getUploadedScore,
