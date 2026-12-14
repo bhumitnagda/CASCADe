@@ -123,6 +123,23 @@ Opened from the sidebar footer or "ablation/Pareto" prompts. Sections:
 
 ---
 
+### 3.7 Bach Benchmarks and Generation parameters (explained)
+
+**Bach Benchmarks (sidebar).** Five real Bach chorales from the `music21` corpus, held out from training so the test is fair:
+Nun sich der Tag geendet hat · Weg, mein Herz, mit den Gedanken · Allein Gott in der Höh' sei Ehr' · Was betrübst du dich, mein Herze · Es wird schier der letzte Tag herkommen.
+Clicking one generates a harmonization right away with the selected mode (CASCADe by default) and opens the canvas. The highlighted entry is the chorale currently loaded. Use them as the known passages to compare against the human reference (Bach 6.62%).
+
+**Generation parameters (Parameters button in the prompt box).** Settings apply to the *next* generation.
+
+| Slider | Default | Meaning |
+|---|---|---|
+| **Caution limit** (tau, 65%) | 0.6455 | Uncertainty level where the solver starts tightening style rules. Strictness = `min + (1-min) x sigmoid(k x (uncertainty - tau))`. Lower = stricter, stiffer, safer. Higher = more freedom, more liberties and rule slips. Calibrated to land near Bach's 6.62%. CASCADe mode only. |
+| **Penalty strength** | 0.12 | Multiplier on the cost of breaking a soft rule: `cost = penalty_weight x sum(rule weight x strictness)`. Higher = solver avoids parallels and big leaps even if chords are less probable to the model. Lower = trusts the model more. Also feeds the cost in Strict, Fixed Soft and Scheduled. |
+
+Demo idea: generate with defaults, then drag Caution limit to ~30% and regenerate (rules clamp down), then ~90% (rules loosen). Watch the amber Rule Strictness line and Style Liberties in the DP Solver tab. Try this beforehand; exact effect sizes were not measured.
+
+---
+
 ## 4. Recommended demo script (~10 minutes)
 
 **Act 1 — The idea (1 min).** Home screen. Give the pitch. Point at the mode selector and say the five modes.
