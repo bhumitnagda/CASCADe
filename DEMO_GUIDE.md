@@ -1,4 +1,4 @@
-# CASCADe — Demo & Navigation Guide
+# CASCADe  Demo & Navigation Guide
 
 Use this as a presenter's cheat sheet: how to start, what every part of the screen does, a demo script, and answers to likely questions.
 
