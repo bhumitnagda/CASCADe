@@ -10,7 +10,6 @@ import {
 import {
   getPreferenceProfile,
   resetPreferences,
-  setScoreNotation,
 } from "../api/cascadeApi.js";
 import { playNoteEvents } from "../audio/satbPlayer.js";
 import { setPlayhead, setPlayheadPlaying } from "../audio/playheadClock.js";
@@ -34,15 +33,6 @@ const VOICE_LABELS = {
   T: "Tenor",
   B: "Bass",
 };
-const LAYOUT_OPTIONS = [
-  ["grand_staff", "Grand Staff"],
-  ["open_score", "Open Score (4-Staff)"],
-];
-const ENSEMBLE_OPTIONS = [
-  ["choir_satb", "Choir SATB"],
-  ["piano", "Piano"],
-  ["string_quartet", "String Quartet"],
-];
 const ENSEMBLE_VOICE_LABELS = {
   string_quartet: { S: "Violin I", A: "Violin II", T: "Viola", B: "Cello" },
 };
@@ -96,7 +86,6 @@ export default function CanvasDrawer({
   const [sheetZoom, setSheetZoom] = useState("Fit");
   const [railMode, setRailMode] = useState("audit");
   const [diagnostics, setDiagnostics] = useState(false);
-  const [notationBusy, setNotationBusy] = useState(false);
   const [notationError, setNotationError] = useState("");
   const [taste, setTaste] = useState(null);
   const previewRef = useRef(null);
@@ -171,7 +160,6 @@ export default function CanvasDrawer({
   );
   const selectedExplanation = selectedCard?.musical_explanation || null;
   const ensembleProfile = uploadedScore?.ensemble_profile || "choir_satb";
-  const layoutChoice = uploadedScore?.layout || null;
   const scoreSignature = `${uploadedScore?.score_id}|${(uploadedScore?.accepted_steps || []).join(",")}|${uploadedScore?.can_undo}`;
   const refreshTaste = () => {
     getPreferenceProfile().then(setTaste).catch(() => setTaste(null));
@@ -180,28 +168,6 @@ export default function CanvasDrawer({
     if (!uploaded) return;
     refreshTaste();
   }, [uploaded, scoreSignature]);
-  const changeNotation = async (patch) => {
-    if (!uploadedScore?.score_id || notationBusy) return;
-    setNotationBusy(true);
-    setNotationError("");
-    try {
-      const result = await setScoreNotation(uploadedScore.score_id, {
-        layout: patch.layout || layoutChoice || "grand_staff",
-        ensembleProfile: patch.ensembleProfile || ensembleProfile,
-      });
-      onScoreUpdate?.({
-        ...uploadedScore,
-        sheet_musicxml: result.sheet_musicxml,
-        layout: result.layout,
-        ensemble_profile: result.ensemble_profile,
-        notation: result.notation,
-      });
-    } catch (error) {
-      setNotationError(error.message);
-    } finally {
-      setNotationBusy(false);
-    }
-  };
   const previewAlternative = async (alternative) => {
     try {
       if (notePlaybackActive) transportRef.current?.toggle();
@@ -508,36 +474,6 @@ export default function CanvasDrawer({
         <main className="studio-center">
       {uploaded && (
         <div aria-label="Studio options" className="studio-toolbar" role="toolbar">
-          {sheetView === "sheet" && (
-            <div aria-label="Score layout" className="seg-control" role="group">
-              <span className="seg-label">Score Layout</span>
-              {LAYOUT_OPTIONS.map(([value, label]) => (
-                <button
-                  aria-pressed={layoutChoice === value}
-                  className={layoutChoice === value ? "active" : ""}
-                  disabled={notationBusy}
-                  key={value}
-                  onClick={() => changeNotation({ layout: value })}
-                  type="button"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          <label className="select-control">
-            <span className="seg-label">Ensemble / Clefs</span>
-            <select
-              aria-label="Ensemble and clefs"
-              disabled={notationBusy}
-              onChange={(event) => changeNotation({ ensembleProfile: event.target.value })}
-              value={ensembleProfile}
-            >
-              {ENSEMBLE_OPTIONS.map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
           <button
             aria-pressed={diagnostics}
             className={`diagnostics-pill${diagnostics ? " on" : ""}`}
