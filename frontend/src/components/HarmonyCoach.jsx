@@ -13,9 +13,6 @@ import {
 } from "./musicalText.jsx";
 
 const VOICE_LABELS = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
-const ENSEMBLE_LABELS = {
-  string_quartet: { S: "Violin I", A: "Violin II", T: "Viola", B: "Cello" },
-};
 
 function locationCode(measure, beat) {
   const beatText = Number.isInteger(Number(beat)) ? Number(beat) : Number(beat).toFixed(1);
@@ -100,10 +97,7 @@ export default function HarmonyCoach({
   const threadRef = useRef(null);
   const scoreId = score?.score_id;
   const voiceNames = score?.voice_names || ["S", "A", "T", "B"];
-  const voiceLabels = useMemo(
-    () => ({ ...VOICE_LABELS, ...(ENSEMBLE_LABELS[score?.ensemble_profile] || {}) }),
-    [score?.ensemble_profile],
-  );
+  const voiceLabels = VOICE_LABELS;
 
   useEffect(() => {
     setMessages([]);

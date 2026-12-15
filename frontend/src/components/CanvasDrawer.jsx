@@ -33,9 +33,6 @@ const VOICE_LABELS = {
   T: "Tenor",
   B: "Bass",
 };
-const ENSEMBLE_VOICE_LABELS = {
-  string_quartet: { S: "Violin I", A: "Violin II", T: "Viola", B: "Cello" },
-};
 
 export default function CanvasDrawer({
   result,
@@ -159,7 +156,6 @@ export default function CanvasDrawer({
     (card) => Number(card.step) === Number(selectedStep),
   );
   const selectedExplanation = selectedCard?.musical_explanation || null;
-  const ensembleProfile = uploadedScore?.ensemble_profile || "choir_satb";
   const scoreSignature = `${uploadedScore?.score_id}|${(uploadedScore?.accepted_steps || []).join(",")}|${uploadedScore?.can_undo}`;
   const refreshTaste = () => {
     getPreferenceProfile().then(setTaste).catch(() => setTaste(null));
@@ -690,7 +686,7 @@ export default function CanvasDrawer({
                     <div className="studio-voice-row" key={voice}>
                       <span className="studio-voice-name">
                         <i style={{ background: ["#8AB4F8", "#81C995", "#FDD663", "#F28B82"][voiceIndex % 4] }} />
-                        {(ENSEMBLE_VOICE_LABELS[ensembleProfile] || VOICE_LABELS)[voice] || VOICE_LABELS[voice] || voice}
+                        {VOICE_LABELS[voice] || voice}
                       </span>
                       <button
                         title={solo ? "Deselect Solo first to enable Mute" : "Silence this voice"}
