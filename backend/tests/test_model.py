@@ -176,3 +176,34 @@ def test_teacher_forced_steps_integrate_with_decoder_all_modes() -> None:
             )
         else:
             assert result["trace"] == []
+
+
+def test_accuracy_evaluation_matches_training_token_accuracy() -> None:
+    from core.model.music_model import _batch_metrics
+    from experiments.evaluate_accuracy import evaluate_sequences
+
+    model = _small_model()
+    model.train()
+    generator = torch.Generator().manual_seed(7)
+    sequences = [
+        torch.randint(1, model.vocab_size, (length, 4), generator=generator)
+        for length in (6, 9, 12)
+    ]
+
+    metrics = evaluate_sequences(model, sequences, top_n=3)
+
+    correct = total = 0
+    with torch.no_grad():
+        for sequence in sequences:
+            _, batch_correct, batch_total = _batch_metrics(model, [sequence], torch.device("cpu"))
+            correct += batch_correct
+            total += batch_total
+    assert metrics["num_steps"] == 27
+    assert metrics["num_voice_tokens"] == total == 108
+    assert metrics["token_accuracy"] == pytest.approx(correct / total)
+    for key in ("token_accuracy", "top_n_token_accuracy", "exact_chord_accuracy", "candidate_recall"):
+        assert 0.0 <= metrics[key] <= 1.0
+    assert metrics["top_n_token_accuracy"] >= metrics["token_accuracy"]
+    assert metrics["candidate_recall"] >= metrics["exact_chord_accuracy"]
+    assert metrics["perplexity_per_voice"] >= 1.0
+    assert model.training  # evaluation restores the previous mode

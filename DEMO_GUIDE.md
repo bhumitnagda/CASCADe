@@ -205,7 +205,7 @@ Demo idea: generate with defaults, then drag Caution limit to ~30% and regenerat
 | Harmony coach logic | `backend/core/chat/harmony_coach.py` |
 | Musical explanations | `backend/core/analysis/musicology_explainer.py` |
 | Notation / clefs | `backend/core/data/notation.py` |
-| Experiments | `backend/experiments/run_ablation.py`, `validate_uncertainty.py` |
+| Experiments | `backend/experiments/run_ablation.py`, `validate_uncertainty.py`, `evaluate_accuracy.py` |
 
 ---
 

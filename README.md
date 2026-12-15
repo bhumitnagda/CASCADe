@@ -397,7 +397,10 @@ Experiments (outputs are written to `backend/experiments/outputs/`, which is git
 ```bat
 .venv\Scripts\python.exe -m experiments.run_ablation
 .venv\Scripts\python.exe -m experiments.validate_uncertainty --start 225 --limit 50 --mc-passes 10 --seed 42
+.venv\Scripts\python.exe -m experiments.evaluate_accuracy
 ```
+
+`evaluate_accuracy` scores the Transformer's next-chord predictions on the 50 test chorales (add `--start 200 --limit 25` for the validation split): token accuracy (the training metric, overall and per voice), top-3 token accuracy, exact chord accuracy, candidate recall@48 (whether Bach's chord is among the decoder's 48 candidates) and per-voice perplexity. Results go to `outputs/model_accuracy.json`.
 
 ---
 
