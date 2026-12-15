@@ -14,7 +14,28 @@ const SAMPLE_FILES = {
     E4: "E4.mp3", G4: "G4.mp3", "A#4": "Bb4.mp3", "C#5": "Db5.mp3",
     E5: "E5.mp3",
   },
+  violin: {
+    A3: "A3.mp3", C4: "C4.mp3", E4: "E4.mp3", G4: "G4.mp3",
+    A4: "A4.mp3", C5: "C5.mp3", E5: "E5.mp3", G5: "G5.mp3",
+    A5: "A5.mp3", C6: "C6.mp3", E6: "E6.mp3", G6: "G6.mp3",
+    A6: "A6.mp3", C7: "C7.mp3",
+  },
+  "double-bass": {
+    "F#1": "Fs1.mp3", G1: "G1.mp3", "A#1": "As1.mp3", C2: "C2.mp3",
+    D2: "D2.mp3", E2: "E2.mp3", "F#2": "Fs2.mp3", "G#2": "Gs2.mp3",
+    A2: "A2.mp3", "C#3": "Cs3.mp3", E3: "E3.mp3", "G#3": "Gs3.mp3",
+    B3: "B3.mp3",
+  },
 };
+
+export const PLAYBACK_INSTRUMENTS = [
+  ["piano", "Piano"],
+  ["guitar", "Guitar"],
+  ["violin", "Violin"],
+  ["double-bass", "Double Bass"],
+];
+const SUPPORTED_INSTRUMENTS = new Set(Object.keys(SAMPLE_FILES));
+const RELEASE_SEC = { piano: 1.2, guitar: 0.9, violin: 0.5, "double-bass": 0.6 };
 
 const instrumentPromises = new Map();
 const instrumentNodes = new Map();
@@ -50,7 +71,9 @@ function connectToOutput(instrument) {
 function createFallbackInstrument(instrumentName) {
   const fallback = new Tone.PolySynth(Tone.Synth, {
     maxPolyphony: 48,
-    oscillator: { type: instrumentName === "guitar" ? "sine" : "triangle" },
+    oscillator: {
+      type: { guitar: "sine", violin: "sawtooth", "double-bass": "sawtooth" }[instrumentName] || "triangle",
+    },
     envelope: { attack: 0.025, decay: 0.28, sustain: 0.24, release: 0.65 },
   });
   fallback.volume.value = -10;
@@ -86,7 +109,7 @@ function loadSampledInstrument(instrumentName) {
       urls: SAMPLE_FILES[instrumentName],
       baseUrl: `${import.meta.env.BASE_URL}samples/${instrumentName}/`,
       attack: 0.01,
-      release: instrumentName === "piano" ? 1.2 : 0.9,
+      release: RELEASE_SEC[instrumentName] ?? 0.9,
       maxPolyphony: 48,
       onload: () => {
         if (settled) return;
@@ -107,7 +130,7 @@ function loadSampledInstrument(instrumentName) {
 }
 
 export function ensureSamplerReady(instrumentName = "piano") {
-  if (!["piano", "guitar"].includes(instrumentName)) {
+  if (!SUPPORTED_INSTRUMENTS.has(instrumentName)) {
     return Promise.reject(new Error(`Unsupported playback instrument: ${instrumentName}`));
   }
   return loadSampledInstrument(instrumentName);
@@ -129,7 +152,7 @@ export async function playNoteEvents(
     soloVoices = new Set(),
   } = {},
 ) {
-  if (!["piano", "guitar"].includes(instrument)) {
+  if (!SUPPORTED_INSTRUMENTS.has(instrument)) {
     throw new Error(`Unsupported playback instrument: ${instrument}`);
   }
   const events = Array.isArray(noteEvents) ? noteEvents : [];

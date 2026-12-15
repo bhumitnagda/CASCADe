@@ -52,7 +52,7 @@ flowchart LR
     subgraph Browser["Frontend - React + Vite (127.0.0.1:5173)"]
         UI["App.jsx and components<br/>chat, piano roll, sheet, charts"]
         API["api/cascadeApi.js"]
-        AUDIO["audio/satbPlayer.js<br/>Tone.js + piano/guitar samples"]
+        AUDIO["audio/satbPlayer.js<br/>Tone.js + piano/guitar/violin/double-bass samples"]
         UI --> API
         UI --> AUDIO
     end
@@ -187,7 +187,7 @@ CASCADe/
 │   └── tests/                       # pytest suite
 └── frontend/
     ├── package.json, vite.config.js, index.html
-    ├── public/samples/              # piano + guitar mp3 samples
+    ├── public/samples/              # piano, guitar, violin, double-bass mp3 samples
     └── src/
         ├── App.jsx, main.jsx
         ├── api/cascadeApi.js        # API client (base URL http://127.0.0.1:8000)
@@ -311,7 +311,7 @@ Then open <http://127.0.0.1:5173/>.
 2. **Generate** a harmonization, or **Compare** all five modes side by side on the same passage.
 3. Inspect the result in the canvas: **piano roll**, **sheet music**, **uncertainty chart**, and the **DP / solver inspectors**.
 4. **Ask questions** in the chat, e.g. *"Where was the AI least sure?"* or *"Which style rules changed?"*. The answer highlights the relevant beat.
-5. **Play** the result with the audio transport (piano or guitar samples).
+5. **Play** the result with the audio transport (piano, guitar, violin or double bass samples).
 6. **Upload your own score** (MIDI, MusicXML, or PDF/image via OMR), run **audit & repair**, then **export** the original or repaired version as MIDI or MusicXML.
 7. Use the **Ablation Lab** to view benchmark results across modes.
 

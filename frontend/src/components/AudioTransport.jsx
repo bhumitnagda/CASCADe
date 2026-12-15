@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { SkipBack } from "lucide-react";
 import * as Tone from "tone";
 import {
+  PLAYBACK_INSTRUMENTS,
   ensureSamplerReady,
   playMagnifyDefect,
   playNoteEvents,
@@ -576,9 +577,9 @@ const AudioTransport = forwardRef(function AudioTransport({
         {noteEvents.length > 0 && (
           <>
             <div aria-label="Playback instrument" className="studio-segmented" role="group">
-              {["piano", "guitar"].map((value) => (
+              {PLAYBACK_INSTRUMENTS.map(([value, label]) => (
                 <button aria-pressed={instrument === value} className={instrument === value ? "active" : ""} key={value} onClick={() => setInstrument(value)} type="button">
-                  {value === "piano" ? "Piano" : "Guitar"}
+                  {label}
                 </button>
               ))}
             </div>
